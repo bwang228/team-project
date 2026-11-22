@@ -36,3 +36,10 @@ build/
 
 ### Mac OS ###
 .DS_Store
+
+# Smart Recipe Finder local files
+.idea/
+.env
+*.class
+.env.*
+!.env.example
