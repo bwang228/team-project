@@ -1,8 +1,10 @@
 package view;
 
+import entity.Ingredient;
 import entity.Recipe;
 import javax.swing.*;
 import java.awt.*;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -24,13 +26,39 @@ public final class DetailsView extends JPanel {
         buttons.add(plan); add(buttons, BorderLayout.SOUTH);
     }
     public void showRecipe(Recipe recipe, List<String> pantry) {
+        List<String> missingIngredients = new ArrayList<>();
+        for (Ingredient ingredient : recipe.getIngredients()) {
+            boolean available = false;
+            for (String name : pantry) {
+                if (name.equalsIgnoreCase(ingredient.getName())) {
+                    available = true;
+                    break;
+                }
+            }
+            if (!available) {
+                missingIngredients.add(ingredient.getName());
+            }
+        }
+        showRecipeWithMissingIngredients(recipe, missingIngredients);
+    }
+
+    void showRecipeWithMissingIngredients(Recipe recipe, List<String> missingIngredients) {
         this.recipe = recipe;
         StringBuilder b = new StringBuilder(recipe.getTitle()).append("\n\nIngredients\n");
-        recipe.getIngredients().forEach(i -> b.append("• ").append(i).append("\n"));
+        for (Ingredient ingredient : recipe.getIngredients()) {
+            b.append("• ").append(ingredient).append("\n");
+        }
         b.append("\nMissing from pantry\n");
-        recipe.getIngredients().stream().filter(i -> pantry.stream().noneMatch(p -> p.equalsIgnoreCase(i.getName())))
-            .forEach(i -> b.append("• ").append(i.getName()).append("\n"));
+        if (missingIngredients.isEmpty()) {
+            b.append("None\n");
+        }
+        for (String name : missingIngredients) {
+            b.append("• ").append(name).append("\n");
+        }
         b.append("\nInstructions\n");
+        if (recipe.getInstructions().isEmpty()) {
+            b.append("Instructions are unavailable.\n");
+        }
         for (int i = 0; i < recipe.getInstructions().size(); i++) b.append(i + 1).append(". ").append(recipe.getInstructions().get(i)).append("\n");
         if (recipe.getNutrition() != null) b.append("\nPer serving: ").append(recipe.getNutrition().getCalories())
             .append(" kcal | protein ").append(recipe.getNutrition().getProteinGrams()).append(" g | carbs ")
