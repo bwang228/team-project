@@ -49,28 +49,35 @@ public final class SpoonacularRecipeCatalog implements RecipeCatalog {
     /** Ingredient search is one ranking call plus one bulk detail call; preserves API ranking. */
     @Override public synchronized List<Recipe> searchByIngredients(List<String> ingredients) {
         List<String> names = cleanIngredients(ingredients);
+
         if (names.isEmpty()) throw new IllegalArgumentException("Enter at least one ingredient.");
         JsonElement json = request("/recipes/findByIngredients", params(
             "ingredients", String.join(",", names), "number", resultLimit,
             "ranking", 2, "ignorePantry", false), false);
+
         try {
             List<String> ids = new ArrayList<>();
+
             for (JsonElement item : json.getAsJsonArray()) {
                 String id = item.getAsJsonObject().get("id").getAsString();
                 if (!id.matches("[1-9][0-9]*")) throw new IllegalArgumentException();
                 if (!ids.contains(id)) ids.add(id);
             }
+
             if (ids.isEmpty()) return List.of();
             JsonArray details = request("/recipes/informationBulk", params("ids", String.join(",", ids),
                 "includeNutrition", true), false).getAsJsonArray();
             Map<String, Recipe> mapped = new HashMap<>();
+
             for (JsonElement detail : details) {
                 Recipe recipe = mapper.map(detail.getAsJsonObject());
                 mapped.put(recipe.getId(), recipe);
             }
+
             List<Recipe> ordered = new ArrayList<>();
             for (String id : ids) {
                 Recipe recipe = mapped.get("spoonacular:" + id);
+
                 if (recipe == null) throw new IllegalArgumentException();
                 ordered.add(recipe);
             }

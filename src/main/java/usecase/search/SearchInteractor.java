@@ -4,10 +4,7 @@ import entity.Recipe;
 import usecase.RecipeCatalog;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
-import java.util.stream.Collectors;
 
 /** UC1 implementation slot. */
 public final class SearchInteractor implements SearchInputBoundary {
@@ -15,24 +12,24 @@ public final class SearchInteractor implements SearchInputBoundary {
     public SearchInteractor(RecipeCatalog recipes) { this.recipes = recipes; }
 
     @Override public List<Recipe> searchByIngredients(List<String> ingredients) {
-        List<String> pantry = new ArrayList<>();
+        List<String> availableIngredients = new ArrayList<>();
 
         // Clean the input
         for (String ingredient : ingredients) {
             String name = ingredient.trim().toLowerCase();
 
-            if (!name.isEmpty() && !pantry.contains(name)) {
-                pantry.add(name);
+            if (!name.isEmpty() && !availableIngredients.contains(name)) {
+                availableIngredients.add(name);
             }
         }
 
-        if (pantry.isEmpty()) {
+        if (availableIngredients.isEmpty()) {
             throw new IllegalArgumentException("Enter at least one ingredient.");
         }
 
         // Search for recipes
         List<Recipe> results = new ArrayList<>(
-                recipes.searchByIngredients(pantry));
+                recipes.searchByIngredients(availableIngredients));
 
         // Sort by number of missing ingredients
         for (int i = 0; i < results.size(); i++) {
@@ -40,8 +37,8 @@ public final class SearchInteractor implements SearchInputBoundary {
                 Recipe a = results.get(i);
                 Recipe b = results.get(j);
 
-                if (missingIngredients(a, pantry).size() >
-                        missingIngredients(b, pantry).size()) {
+                if (missingIngredients(a, availableIngredients).size() >
+                        missingIngredients(b, availableIngredients).size()) {
                     results.set(i, b);
                     results.set(j, a);
                 }
