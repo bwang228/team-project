@@ -5,8 +5,8 @@
 ### Team Members
 - Brian QingJun Wang
 - Xinyue Yin
-- Mohammed 
-- SiChen Wu
+- Mohammed Noorwali
+- Sichen Wu
 
 ---
 

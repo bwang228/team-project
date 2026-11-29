@@ -5,6 +5,7 @@ import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 public final class ResultsView extends JPanel {
@@ -12,12 +13,13 @@ public final class ResultsView extends JPanel {
         @Override public boolean isCellEditable(int row, int col) { return false; }
     };
     private final JTable table = new JTable(model);
+    private final JLabel summary = new JLabel("Search by ingredient to see results.");
     private List<Recipe> recipes = List.of();
 
     public ResultsView(Consumer<Recipe> onDetails, Consumer<Recipe> onPlan) {
         setLayout(new BorderLayout(12, 12));
         setBorder(BorderFactory.createEmptyBorder(18, 18, 18, 18));
-        add(new JLabel("Recipe results — select a row to view or plan"), BorderLayout.NORTH);
+        add(summary, BorderLayout.NORTH);
         table.setRowHeight(32);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         add(new JScrollPane(table), BorderLayout.CENTER);
@@ -29,15 +31,35 @@ public final class ResultsView extends JPanel {
         actions.add(details); actions.add(plan); add(actions, BorderLayout.SOUTH);
     }
     public void showRecipes(List<Recipe> recipes, List<String> pantry) {
-        this.recipes = List.copyOf(recipes);
-        model.setRowCount(0);
+        prepareRows(recipes);
         for (Recipe recipe : recipes) {
             long missing = recipe.getIngredients().stream().filter(i -> pantry.stream()
                 .noneMatch(p -> p.equalsIgnoreCase(i.getName()))).count();
-            model.addRow(new Object[]{recipe.getTitle(), String.join(", ", recipe.getDietaryTags()),
-                recipe.getNutrition() == null ? "—" : recipe.getNutrition().getCalories(),
-                recipe.getNutrition() == null ? "—" : recipe.getNutrition().getProteinGrams(), missing});
+            addRecipeRow(recipe, missing);
         }
+    }
+
+    void showSearchResults(List<Recipe> recipes, Map<Recipe, List<String>> missingIngredients) {
+        prepareRows(recipes);
+        for (Recipe recipe : recipes) {
+            addRecipeRow(recipe, missingIngredients.get(recipe).size());
+        }
+    }
+
+    private void prepareRows(List<Recipe> recipes) {
+        this.recipes = List.copyOf(recipes);
+        if (recipes.isEmpty()) {
+            summary.setText("No recipes found.");
+        } else {
+            summary.setText("Recipe results — select a row to view or plan");
+        }
+        model.setRowCount(0);
+    }
+
+    private void addRecipeRow(Recipe recipe, long missing) {
+        model.addRow(new Object[]{recipe.getTitle(), String.join(", ", recipe.getDietaryTags()),
+            recipe.getNutrition() == null ? "—" : recipe.getNutrition().getCalories(),
+            recipe.getNutrition() == null ? "—" : recipe.getNutrition().getProteinGrams(), missing});
     }
     private java.util.Optional<Recipe> selected() {
         int row = table.getSelectedRow();
