@@ -134,6 +134,19 @@ class SpoonacularRecipeCatalogTest {
         } finally { Thread.interrupted(); }
     }
 
+    @Test void combinedSearchSendsRequiredIngredientsAndAllFilterParameters() {
+        SpoonacularRecipeCatalog catalog = new SpoonacularRecipeCatalog("test", 5, request -> {
+            String query = java.net.URLDecoder.decode(request.uri().getRawQuery(), java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(query.contains("includeIngredients=chicken,rice"));
+            assertTrue(query.contains("intolerances=dairy"));
+            assertTrue(query.contains("maxCalories=600.0"));
+            assertTrue(query.contains("minProtein=20.0"));
+            return new SpoonacularRecipeCatalog.Response(200, "{\"results\":[]}");
+        });
+        assertTrue(catalog.searchFiltered(new RecipeQuery(List.of(" RICE ", "chicken"),
+            Set.of("Dairy-free"), 600.0, 20.0)).isEmpty());
+    }
+
     private static SpoonacularRecipeCatalog responding(int status, String body) {
         return new SpoonacularRecipeCatalog("test", 5, request -> new SpoonacularRecipeCatalog.Response(status, body));
     }
