@@ -50,6 +50,16 @@ public final class PlannerView extends JPanel {
         export.add(pdf); export.add(ics); bottom.add(export, BorderLayout.SOUTH);
         add(bottom, BorderLayout.SOUTH);
     }
-    public void selectRecipe(Recipe recipe) { recipes.setSelectedItem(recipe); }
+    public void selectRecipe(Recipe recipe) {
+        for (int index = 0; index < recipes.getItemCount(); index++) {
+            if (recipes.getItemAt(index).getId().equals(recipe.getId())) {
+                recipes.setSelectedIndex(index);
+                return;
+            }
+        }
+        // Real UC1/UC2 results are not part of the original sample dropdown.
+        recipes.addItem(recipe);
+        recipes.setSelectedItem(recipe);
+    }
     public LocalDate getWeekStart() { return monday; }
 }
