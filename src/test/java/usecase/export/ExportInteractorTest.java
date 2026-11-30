@@ -223,4 +223,108 @@ class ExportInteractorTest {
         assertTrue(pdf.contains("120. Mix for a long time."));
         assertTrue(pdf.contains("startxref"));
     }
+
+    @Test
+    void calendarIcsUsesDefaultMealTimesAndSelectedDates() throws Exception {
+        LocalDate monday = LocalDate.of(2026, 11, 30);
+        planStore.put("week", new MealPlan("week", monday, List.of(
+            new PlannedMeal(monday.plusDays(6), MealType.DINNER, "recipe-1", 3),
+            new PlannedMeal(monday, MealType.LUNCH, "recipe-1", 2),
+            new PlannedMeal(monday, MealType.BREAKFAST, "recipe-1", 1))));
+        String ics = Files.readString(exporter.mealPlanIcs("week", tempDir.resolve("calendar.ics")));
+        String unfolded = ics.replace("\r\n ", "");
+        assertTrue(ics.startsWith("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"));
+        assertTrue(ics.endsWith("END:VCALENDAR\r\n"));
+        assertEquals(3, ics.split("BEGIN:VEVENT", -1).length - 1);
+        assertTrue(ics.contains("DTSTART:20261130T080000\r\nDTEND:20261130T100000"));
+        assertTrue(ics.contains("DTSTART:20261130T110000\r\nDTEND:20261130T130000"));
+        assertTrue(ics.contains("DTSTART:20261206T180000\r\nDTEND:20261206T200000"));
+        assertTrue(ics.indexOf("BREAKFAST: Chicken Rice") < ics.indexOf("LUNCH: Chicken Rice"));
+        assertTrue(ics.indexOf("LUNCH: Chicken Rice") < ics.indexOf("DINNER: Chicken Rice"));
+        assertTrue(unfolded.contains("DESCRIPTION:Servings: 3\\nSource: Test Kitchen\\nhttps://example.com/recipe"));
+        assertTrue(ics.lines().anyMatch(line -> line.matches("DTSTAMP:\\d{8}T\\d{6}Z")));
+        assertFalse(ics.contains("TZID"));
+        assertFalse(ics.contains("VALUE=DATE"));
+        assertEquals(1, lookups);
+    }
+
+    @Test
+    void calendarIcsKeepsStableDistinctIdsWhenSlotRecipeChanges() throws Exception {
+        LocalDate date = LocalDate.of(2026, 11, 30);
+        planStore.put("week", new MealPlan("week", date, List.of(
+            new PlannedMeal(date, MealType.BREAKFAST, "recipe-1", 1),
+            new PlannedMeal(date, MealType.LUNCH, "recipe-1", 2))));
+        String first = Files.readString(exporter.mealPlanIcs("week", tempDir.resolve("first.ics")));
+        recipeStore.put("other", new Recipe("other", "Other meal", List.of(), List.of(), null, Set.of(), 1));
+        planStore.put("week", new MealPlan("week", date, List.of(
+            new PlannedMeal(date, MealType.BREAKFAST, "other", 3),
+            new PlannedMeal(date, MealType.LUNCH, "recipe-1", 2))));
+        String second = Files.readString(exporter.mealPlanIcs("week", tempDir.resolve("second.ics")));
+        List<String> ids = first.lines().filter(line -> line.startsWith("UID:")).collect(java.util.stream.Collectors.toList());
+        assertEquals(2, ids.stream().distinct().count());
+        assertEquals(ids, second.lines().filter(line -> line.startsWith("UID:")).collect(java.util.stream.Collectors.toList()));
+    }
+
+    @Test
+    void calendarIcsEscapesTextAndFoldsUnicodeWithoutSplittingCharacters() throws Exception {
+        String title = "Soup, rice; \\ sauce\r\nBEGIN:VEVENT\rNoodles\n" + "鸡肉🍚".repeat(40);
+        recipeStore.put("special", new Recipe("special", title, List.of(), List.of(), null, Set.of(), 1));
+        LocalDate date = LocalDate.of(2026, 12, 31);
+        planStore.put("special", new MealPlan("special", date, List.of(
+            new PlannedMeal(date, MealType.DINNER, "special", 1))));
+        byte[] bytes = Files.readAllBytes(exporter.mealPlanIcs("special", tempDir.resolve("nested/calendar.ics")));
+        String ics = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+        String unfolded = ics.replace("\r\n ", "");
+        assertTrue(unfolded.contains("SUMMARY:DINNER: Soup\\, rice\\; \\\\ sauce\\nBEGIN:VEVENT\\nNoodles\\n" + "鸡肉🍚".repeat(40)));
+        assertTrue(ics.contains("\r\n "));
+        for (String line : ics.split("\r\n")) {
+            assertTrue(line.getBytes(StandardCharsets.UTF_8).length <= 75);
+            assertFalse(line.contains("\n"));
+            assertFalse(line.contains("\r"));
+        }
+        assertEquals(1, unfolded.split("\r\nBEGIN:VEVENT\r\n", -1).length - 1);
+        assertTrue(ics.contains("DTSTART:20261231T180000\r\nDTEND:20261231T200000"));
+    }
+
+    @Test
+    void emptyCalendarIcsHasNoInventedMeals() throws Exception {
+        planStore.put("empty", new MealPlan("empty", LocalDate.of(2026, 11, 30), List.of()));
+        String ics = Files.readString(exporter.mealPlanIcs("empty", tempDir.resolve("empty.ics")));
+        assertTrue(ics.contains("VERSION:2.0\r\n"));
+        assertTrue(ics.endsWith("END:VCALENDAR\r\n"));
+        assertFalse(ics.contains("BEGIN:VEVENT"));
+        assertEquals(0, lookups);
+    }
+
+    @Test
+    void invalidCalendarIcsDoesNotOverwriteExistingExport() throws Exception {
+        Path destination = tempDir.resolve("existing.ics");
+        Files.writeString(destination, "keep existing file");
+        assertThrows(IllegalArgumentException.class, () -> exporter.mealPlanIcs(null, destination));
+        assertThrows(IllegalArgumentException.class, () -> exporter.mealPlanIcs(" ", destination));
+        assertThrows(IllegalArgumentException.class, () -> exporter.mealPlanIcs("missing", destination));
+        LocalDate date = LocalDate.of(2026, 11, 30);
+        planStore.put("broken", new MealPlan("broken", date, List.of(
+            new PlannedMeal(date, MealType.BREAKFAST, "recipe-1", 1),
+            new PlannedMeal(date, MealType.DINNER, "missing", 1))));
+        assertThrows(IllegalArgumentException.class, () -> exporter.mealPlanIcs("broken", destination));
+        assertEquals("keep existing file", Files.readString(destination));
+    }
+
+    @Test
+    void calendarIcsReportsFileErrorsAndReplacesPreviousFile() throws Exception {
+        planStore.put("empty", new MealPlan("empty", LocalDate.of(2026, 11, 30), List.of()));
+        Path directory = Files.createDirectory(tempDir.resolve("folder.ics"));
+        Files.writeString(directory.resolve("keep.txt"), "keep");
+        assertThrows(UncheckedIOException.class, () -> exporter.mealPlanIcs("empty", directory));
+        assertTrue(Files.exists(directory.resolve("keep.txt")));
+        assertThrows(IllegalArgumentException.class, () -> exporter.mealPlanIcs("empty", null));
+        Path existing = tempDir.resolve("replace.ics");
+        Files.writeString(existing, "old file");
+        exporter.mealPlanIcs("empty", existing);
+        assertTrue(Files.readString(existing).startsWith("BEGIN:VCALENDAR"));
+        try (java.util.stream.Stream<Path> files = Files.list(tempDir)) {
+            assertFalse(files.anyMatch(file -> file.getFileName().toString().endsWith(".ics.tmp")));
+        }
+    }
 }

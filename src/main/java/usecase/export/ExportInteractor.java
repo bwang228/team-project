@@ -12,9 +12,13 @@ import usecase.RecipeCatalog;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -22,6 +26,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /** Creates UC4 exports using the shared recipe and meal-plan gateways. */
@@ -125,7 +130,46 @@ public final class ExportInteractor implements ExportInputBoundary {
     }
 
     @Override public Path mealPlanIcs(String id, Path path) {
-        throw new UnsupportedOperationException("Calendar .ics export has not been approved by the team.");
+        if (id == null || id.trim().isEmpty()) throw new IllegalArgumentException("A meal plan ID is required.");
+        MealPlan plan = plans.findById(id).orElseThrow(() -> new IllegalArgumentException("Meal plan not found: " + id));
+        List<String> lines = new ArrayList<>(List.of("BEGIN:VCALENDAR", "VERSION:2.0",
+            "PRODID:-//Smart Recipe Finder//Meal Planner//EN", "CALSCALE:GREGORIAN"));
+        String timestamp = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'", Locale.ROOT)
+            .withZone(ZoneOffset.UTC).format(Instant.now());
+        DateTimeFormatter dateTime = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss", Locale.ROOT);
+        List<PlannedMeal> meals = plan.getMeals().stream()
+            .sorted(Comparator.comparing(PlannedMeal::getDate).thenComparing(PlannedMeal::getMealType))
+            .collect(Collectors.toList());
+        Map<String, Recipe> cachedRecipes = new HashMap<>();
+        for (PlannedMeal meal : meals) {
+            Recipe recipe = cachedRecipes.computeIfAbsent(meal.getRecipeId(), recipeId ->
+                recipes.findById(recipeId).orElseThrow(() -> new IllegalArgumentException(
+                    "Recipe not found for planned meal: " + recipeId)));
+            int hour;
+            switch (meal.getMealType()) {
+                case BREAKFAST: hour = 8; break;
+                case LUNCH: hour = 11; break;
+                case DINNER: hour = 18; break;
+                default: throw new IllegalArgumentException("Unknown meal type: " + meal.getMealType());
+            }
+            // Floating local times keep each meal at the chosen hour in the importing calendar.
+            String slot = plan.getId() + "\u0000" + meal.getDate() + "\u0000" + meal.getMealType();
+            String uid = UUID.nameUUIDFromBytes(slot.getBytes(StandardCharsets.UTF_8)) + "@smart-recipe-finder";
+            String description = "Servings: " + meal.getServings();
+            if (!recipe.getSourceName().isEmpty()) description += "\nSource: " + recipe.getSourceName();
+            if (!recipe.getSourceUrl().isEmpty()) description += "\n" + recipe.getSourceUrl();
+            lines.add("BEGIN:VEVENT");
+            lines.add("UID:" + uid);
+            lines.add("DTSTAMP:" + timestamp);
+            lines.add("DTSTART:" + meal.getDate().atTime(hour, 0).format(dateTime));
+            lines.add("DTEND:" + meal.getDate().atTime(hour + 2, 0).format(dateTime));
+            lines.add("SUMMARY:" + IcsDocumentWriter.escapeText(meal.getMealType() + ": " + recipe.getTitle()));
+            lines.add("DESCRIPTION:" + IcsDocumentWriter.escapeText(description));
+            lines.add("END:VEVENT");
+        }
+        lines.add("END:VCALENDAR");
+        try { return IcsDocumentWriter.write(path, lines); }
+        catch (IOException exception) { throw new UncheckedIOException("Could not create ICS at " + path, exception); }
     }
 
     private Recipe recipe(String id) {

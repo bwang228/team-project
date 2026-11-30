@@ -187,7 +187,7 @@ public final class AppFrame extends JFrame {
         if ("Nutrition PDF".equals(kind)) suggestedName += "-nutrition";
         else if ("Shopping list PDF".equals(kind)) suggestedName += "-shopping-list";
         suggestedName += ".pdf";
-        final Path outputPath = choosePdfPath(kind, suggestedName);
+        final Path outputPath = chooseExportPath(kind, suggestedName, "pdf");
         if (outputPath == null) return;
         final String recipeId = currentRecipe.getId();
         final List<String> pantrySnapshot = List.copyOf(pantryIngredients.get());
@@ -219,11 +219,8 @@ public final class AppFrame extends JFrame {
     }
 
     private void pendingExport(String kind) {
-        if ("Calendar .ics".equals(kind)) {
-            JOptionPane.showMessageDialog(this, ".ics export is optional and awaits team approval. Use Calendar PDF.");
-            return;
-        }
-        if (!"Calendar PDF".equals(kind)) {
+        final boolean calendarIcs = "Calendar .ics".equals(kind);
+        if (!calendarIcs && !"Calendar PDF".equals(kind)) {
             JOptionPane.showMessageDialog(this, "Unknown export type: " + kind);
             return;
         }
@@ -232,16 +229,18 @@ public final class AppFrame extends JFrame {
             return;
         }
         final String planId = planner.getWeekStart().toString();
-        final Path outputPath = choosePdfPath(kind, "meal-plan-" + planId + ".pdf");
+        final String extension = calendarIcs ? "ics" : "pdf";
+        final Path outputPath = chooseExportPath(kind, "meal-plan-" + planId + "." + extension, extension);
         if (outputPath == null) return;
         new SwingWorker<Path, Void>() {
             @Override protected Path doInBackground() {
-                return exportController.mealPlanPdf(planId, outputPath);
+                return calendarIcs ? exportController.mealPlanIcs(planId, outputPath)
+                    : exportController.mealPlanPdf(planId, outputPath);
             }
 
             @Override protected void done() {
                 try {
-                    JOptionPane.showMessageDialog(AppFrame.this, "PDF saved to " + get());
+                    JOptionPane.showMessageDialog(AppFrame.this, extension.toUpperCase(Locale.ROOT) + " saved to " + get());
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
                     JOptionPane.showMessageDialog(AppFrame.this, "Calendar export was interrupted.");
@@ -255,23 +254,24 @@ public final class AppFrame extends JFrame {
         }.execute();
     }
 
-    private Path choosePdfPath(String kind, String suggestedName) {
+    private Path chooseExportPath(String kind, String suggestedName, String extension) {
         JFileChooser chooser = new JFileChooser();
         chooser.setDialogTitle("Save " + kind);
-        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("PDF documents", "pdf"));
+        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter(
+            "ics".equals(extension) ? "iCalendar files" : "PDF documents", extension));
         chooser.setSelectedFile(new File(suggestedName));
         if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return null;
         Path destination = chooser.getSelectedFile().toPath();
         String fileName = destination.getFileName().toString();
-        if (!fileName.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
-            destination = destination.resolveSibling(fileName + ".pdf");
+        if (!fileName.toLowerCase(Locale.ROOT).endsWith("." + extension)) {
+            destination = destination.resolveSibling(fileName + "." + extension);
         }
         if (java.nio.file.Files.isDirectory(destination)) {
-            JOptionPane.showMessageDialog(this, "Choose a PDF file, not a folder.");
+            JOptionPane.showMessageDialog(this, "Choose a file, not a folder.");
             return null;
         }
         if (java.nio.file.Files.exists(destination) && JOptionPane.showConfirmDialog(this,
-                "Replace the existing file?\n" + destination, "Replace PDF", JOptionPane.YES_NO_OPTION)
+                "Replace the existing file?\n" + destination, "Replace file", JOptionPane.YES_NO_OPTION)
                 != JOptionPane.YES_OPTION) return null;
         return destination;
     }
