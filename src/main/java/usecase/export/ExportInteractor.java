@@ -2,6 +2,7 @@ package usecase.export;
 
 import entity.Ingredient;
 import entity.MealPlan;
+import entity.MealType;
 import entity.NutritionInfo;
 import entity.PlannedMeal;
 import entity.Recipe;
@@ -12,11 +13,13 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.format.DateTimeFormatter;
+import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -33,6 +36,12 @@ public final class ExportInteractor implements ExportInputBoundary {
 
     @Override public Path recipePdf(String id, Path path) {
         Recipe recipe = recipe(id);
+        List<String> lines = recipeLines(recipe);
+        addSource(lines, recipe);
+        return write(path, lines);
+    }
+
+    private static List<String> recipeLines(Recipe recipe) {
         List<String> lines = new ArrayList<>();
         lines.add(recipe.getTitle());
         lines.add("Servings: " + recipe.getServings());
@@ -44,14 +53,13 @@ public final class ExportInteractor implements ExportInputBoundary {
         lines.add("Cooking instructions");
         if (recipe.getInstructions().isEmpty()) lines.add("Instructions are unavailable.");
         for (int i = 0; i < recipe.getInstructions().size(); i++) lines.add((i + 1) + ". " + recipe.getInstructions().get(i));
-        addSource(lines, recipe);
-        return write(path, lines);
+        return lines;
     }
 
     @Override public Path nutritionPdf(String id, Path path) {
         Recipe recipe = recipe(id);
-        List<String> lines = new ArrayList<>();
-        lines.add(recipe.getTitle() + " - Nutrition");
+        List<String> lines = recipeLines(recipe);
+        lines.add("");
         lines.add("Serving size: 1 serving (recipe serves " + recipe.getServings() + ")");
         NutritionInfo nutrition = recipe.getNutrition();
         lines.add("");
@@ -72,8 +80,11 @@ public final class ExportInteractor implements ExportInputBoundary {
         Recipe recipe = recipe(id);
         Set<String> available = pantry.stream().filter(Objects::nonNull)
             .map(name -> name.trim().toLowerCase(Locale.ROOT)).collect(Collectors.toCollection(HashSet::new));
+        Set<String> seen = new HashSet<>();
         List<Ingredient> missing = recipe.getIngredients().stream()
+            .filter(item -> !item.getName().trim().isEmpty())
             .filter(item -> !available.contains(item.getName().trim().toLowerCase(Locale.ROOT)))
+            .filter(item -> seen.add(item.getName().trim().toLowerCase(Locale.ROOT)))
             .collect(Collectors.toList());
         List<String> lines = new ArrayList<>();
         lines.add("Shopping list - " + recipe.getTitle());
@@ -88,16 +99,27 @@ public final class ExportInteractor implements ExportInputBoundary {
         MealPlan plan = plans.findById(id).orElseThrow(() -> new IllegalArgumentException("Meal plan not found: " + id));
         List<String> lines = new ArrayList<>();
         lines.add("Weekly meal calendar");
-        lines.add("Week starting " + plan.getWeekStart().format(DateTimeFormatter.ISO_LOCAL_DATE));
+        lines.add("Week starting " + plan.getWeekStart().format(DateTimeFormatter.ISO_LOCAL_DATE)
+            + " to " + plan.getWeekStart().plusDays(6));
         lines.add("");
-        List<PlannedMeal> meals = new ArrayList<>(plan.getMeals());
-        meals.sort(Comparator.comparing(PlannedMeal::getDate).thenComparing(PlannedMeal::getMealType));
-        if (meals.isEmpty()) lines.add("No meals planned.");
-        for (PlannedMeal meal : meals) {
-            Recipe recipe = recipes.findById(meal.getRecipeId())
-                .orElseThrow(() -> new IllegalArgumentException("Recipe not found for planned meal: " + meal.getRecipeId()));
-            lines.add(meal.getDate().format(DateTimeFormatter.ISO_LOCAL_DATE) + " | " + meal.getMealType()
-                + " | " + recipe.getTitle() + " | servings: " + meal.getServings());
+        Map<String, String> titles = new HashMap<>();
+        if (plan.getMeals().isEmpty()) lines.add("No meals planned.");
+        for (int day = 0; day < 7; day++) {
+            LocalDate date = plan.getWeekStart().plusDays(day);
+            lines.add(date.format(DateTimeFormatter.ofPattern("EEEE, yyyy-MM-dd", Locale.ENGLISH)));
+            for (MealType type : MealType.values()) {
+                PlannedMeal meal = plan.getMeals().stream()
+                    .filter(item -> item.getDate().equals(date) && item.getMealType() == type)
+                    .findFirst().orElse(null);
+                if (meal == null) lines.add("  " + type + ": Not planned");
+                else {
+                    String title = titles.computeIfAbsent(meal.getRecipeId(), recipeId ->
+                        recipes.findById(recipeId).orElseThrow(() -> new IllegalArgumentException(
+                            "Recipe not found for planned meal: " + recipeId)).getTitle());
+                    lines.add("  " + type + ": " + title + " | servings: " + meal.getServings());
+                }
+            }
+            lines.add("");
         }
         return write(path, lines);
     }
