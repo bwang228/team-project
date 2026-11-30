@@ -10,6 +10,10 @@ import usecase.RecipeCatalog;
 import usecase.RecipeDataAccessException;
 import usecase.filter.FilterInteractor;
 import usecase.search.SearchInteractor;
+import data_access.FileMealPlanRepository;
+import interface_adapter.PlannerController;
+import usecase.MealPlanRepository;
+import usecase.planner.PlannerInteractor;
 
 import javax.swing.*;
 import java.awt.*;
@@ -64,7 +68,12 @@ public final class AppFrame extends JFrame {
         results = new ResultsView(this::showDetails, this::selectForPlanner,
             id -> loadFilteredRecipe(id, false), id -> loadFilteredRecipe(id, true));
         details = new DetailsView(this::pendingExport, this::selectForPlanner);
-        planner = new PlannerView(this::pendingExport);
+
+        MealPlanRepository plans = new FileMealPlanRepository();
+        PlannerController plannerController = catalog == null ? null
+                : new PlannerController(new PlannerInteractor(plans, catalog));
+
+        planner = new PlannerView(plannerController, this::pendingExport);
         tabs.addTab("Search", search);
         tabs.addTab("Diet & Nutrition", filters);
         tabs.addTab("Results", results);

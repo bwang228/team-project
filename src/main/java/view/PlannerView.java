@@ -1,65 +1,177 @@
 package view;
 
+import entity.MealPlan;
 import entity.MealType;
+import entity.PlannedMeal;
 import entity.Recipe;
+import interface_adapter.PlannerController;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
-/** One week, one row per day, three meal columns. Preview selections are local UI state. */
+/** Displays weekly plans and delegates changes to the planner controller. */
 public final class PlannerView extends JPanel {
-    private final LocalDate monday = LocalDate.now().with(DayOfWeek.MONDAY);
-    private final DefaultTableModel model = new DefaultTableModel(new Object[]{"Day", "Breakfast", "Lunch", "Dinner"}, 0) {
+    private LocalDate monday = LocalDate.now().with(DayOfWeek.MONDAY);
+    private final PlannerController controller;
+    private final Map<String, String> titles = new HashMap<>();
+    private final DefaultTableModel model = new DefaultTableModel(
+            new Object[]{"Day", "Breakfast", "Lunch", "Dinner"}, 0) {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
     private final JTable table = new JTable(model);
-    private final JComboBox<Recipe> recipes = new JComboBox<>(DemoData.RECIPES.toArray(new Recipe[0]));
+    private final JComboBox<Recipe> recipes = new JComboBox<>();
     private final JComboBox<MealType> mealType = new JComboBox<>(MealType.values());
+    private final JButton assign = new JButton("Assign to selected day");
+    private final JButton remove = new JButton("Remove selected meal");
+    private final JButton previous = new JButton("Previous week");
+    private final JButton next = new JButton("Next week");
+    private final JButton pdf = new JButton("Export calendar PDF");
+    private final JButton ics = new JButton("Export calendar .ics");
+    private final JLabel heading = new JLabel();
+    private boolean busy;
+    private boolean loaded;
 
+    /** Retains compatibility until AppFrame injects the real controller. */
     public PlannerView(Consumer<String> onExport) {
+        this(null, onExport);
+    }
+
+    public PlannerView(PlannerController controller, Consumer<String> onExport) {
+        this.controller = controller;
         setLayout(new BorderLayout(12, 12));
         setBorder(BorderFactory.createEmptyBorder(18, 18, 18, 18));
-        add(new JLabel("Weekly meal planner — Breakfast / Lunch / Dinner"), BorderLayout.NORTH);
-        for (int day = 0; day < 7; day++) {
-            LocalDate date = monday.plusDays(day);
-            model.addRow(new Object[]{date.format(DateTimeFormatter.ofPattern("EEE, MMM d")), "", "", ""});
-        }
-        table.setRowHeight(58); table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        JPanel header = new JPanel(new BorderLayout());
+        header.add(heading, BorderLayout.CENTER);
+        JPanel navigation = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        navigation.add(previous); navigation.add(next);
+        header.add(navigation, BorderLayout.EAST);
+        add(header, BorderLayout.NORTH);
+        table.setRowHeight(58);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         add(new JScrollPane(table), BorderLayout.CENTER);
         JPanel bottom = new JPanel(new BorderLayout());
-        JPanel add = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        add.add(new JLabel("Recipe")); add.add(recipes); add.add(new JLabel("Meal")); add.add(mealType);
-        JButton assign = new JButton("Assign to selected day");
-        assign.addActionListener(e -> {
-            int row = table.getSelectedRow();
-            if (row < 0) { JOptionPane.showMessageDialog(this, "Select a day first."); return; }
-            Recipe recipe = (Recipe) recipes.getSelectedItem();
-            MealType type = (MealType) mealType.getSelectedItem();
-            if (recipe != null && type != null) model.setValueAt(recipe.getTitle(), row, type.ordinal() + 1);
-        });
-        add.add(assign); bottom.add(add, BorderLayout.NORTH);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        actions.add(new JLabel("Recipe")); actions.add(recipes);
+        actions.add(new JLabel("Meal")); actions.add(mealType);
+        actions.add(assign); actions.add(remove);
+        bottom.add(actions, BorderLayout.NORTH);
         JPanel export = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        JButton pdf = new JButton("Export calendar PDF");
         pdf.addActionListener(e -> onExport.accept("Calendar PDF"));
-        JButton ics = new JButton("Export calendar .ics");
         ics.addActionListener(e -> onExport.accept("Calendar .ics"));
-        export.add(pdf); export.add(ics); bottom.add(export, BorderLayout.SOUTH);
+        export.add(pdf); export.add(ics);
+        bottom.add(export, BorderLayout.SOUTH);
         add(bottom, BorderLayout.SOUTH);
+        assign.addActionListener(e -> changeMeal(false));
+        remove.addActionListener(e -> changeMeal(true));
+        previous.addActionListener(e -> navigate(-1));
+        next.addActionListener(e -> navigate(1));
+        resetRows();
+        updateControls();
+        if (controller != null) loadWeek();
     }
+
     public void selectRecipe(Recipe recipe) {
-        for (int index = 0; index < recipes.getItemCount(); index++) {
-            if (recipes.getItemAt(index).getId().equals(recipe.getId())) {
-                recipes.setSelectedIndex(index);
+        titles.put(recipe.getId(), recipe.getTitle());
+        for (int i = 0; i < recipes.getItemCount(); i++) {
+            if (recipes.getItemAt(i).getId().equals(recipe.getId())) {
+                recipes.setSelectedIndex(i);
                 return;
             }
         }
-        // Real UC1/UC2 results are not part of the original sample dropdown.
         recipes.addItem(recipe);
         recipes.setSelectedItem(recipe);
     }
+
     public LocalDate getWeekStart() { return monday; }
+
+    private void navigate(int weeks) {
+        if (busy) return;
+        monday = monday.plusWeeks(weeks);
+        resetRows();
+        loadWeek();
+    }
+
+    private void resetRows() {
+        loaded = false;
+        heading.setText("Weekly meal planner — " + monday
+                + (controller == null ? " (not connected)" : ""));
+        model.setRowCount(0);
+        for (int day = 0; day < 7; day++) {
+            model.addRow(new Object[]{monday.plusDays(day).format(
+                    DateTimeFormatter.ofPattern("EEE, MMM d")), "", "", ""});
+        }
+    }
+
+    private void loadWeek() {
+        String id = monday.toString();
+        runTask(() -> controller.getPlan(id));
+    }
+
+    private void changeMeal(boolean deleting) {
+        if (busy || !loaded) return;
+        int row = table.getSelectedRow();
+        MealType type = (MealType) mealType.getSelectedItem();
+        Recipe recipe = (Recipe) recipes.getSelectedItem();
+        if (row < 0 || type == null || (!deleting && recipe == null)) {
+            JOptionPane.showMessageDialog(this, "Select a day, meal type and recipe (for assignment).");
+            return;
+        }
+        LocalDate date = monday.plusDays(row);
+        String id = monday.toString();
+        runTask(() -> {
+            if (deleting) controller.removeRecipe(id, date, type);
+            else controller.addRecipe(id, recipe.getId(), date, type, Math.max(1, recipe.getServings()));
+            return controller.getPlan(id);
+        });
+    }
+
+    private void displayPlan(MealPlan plan) {
+        resetRows();
+        for (PlannedMeal meal : plan.getMeals()) {
+            int row = (int) java.time.temporal.ChronoUnit.DAYS.between(monday, meal.getDate());
+            if (row >= 0 && row < 7) {
+                String title = titles.getOrDefault(meal.getRecipeId(), meal.getRecipeId());
+                model.setValueAt(title + " (" + meal.getServings() + " servings)",
+                        row, meal.getMealType().ordinal() + 1);
+            }
+        }
+        loaded = true;
+    }
+
+    private void runTask(Callable<MealPlan> task) {
+        busy = true;
+        updateControls();
+        new SwingWorker<MealPlan, Void>() {
+            @Override protected MealPlan doInBackground() throws Exception { return task.call(); }
+            @Override protected void done() {
+                try {
+                    displayPlan(get());
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    JOptionPane.showMessageDialog(PlannerView.this, "Planner operation interrupted.");
+                } catch (ExecutionException exception) {
+                    JOptionPane.showMessageDialog(PlannerView.this,
+                            "Planner operation failed: " + exception.getCause().getMessage());
+                } finally {
+                    busy = false;
+                    updateControls();
+                }
+            }
+        }.execute();
+    }
+
+    private void updateControls() {
+        boolean connected = controller != null && !busy;
+        previous.setEnabled(connected); next.setEnabled(connected);
+        assign.setEnabled(connected && loaded); remove.setEnabled(connected && loaded);
+        pdf.setEnabled(connected && loaded); ics.setEnabled(connected && loaded);
+    }
 }
