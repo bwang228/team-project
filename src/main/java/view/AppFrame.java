@@ -1,23 +1,30 @@
 package view;
 
+import data_access.InMemoryMealPlanRepository;
 import data_access.SpoonacularRecipeCatalog;
 import entity.Recipe;
+import interface_adapter.ExportController;
 import interface_adapter.FilterController;
 import interface_adapter.FilterPresenter;
 import interface_adapter.FilterViewModel;
 import interface_adapter.SearchController;
 import usecase.RecipeCatalog;
 import usecase.RecipeDataAccessException;
+import usecase.export.ExportInteractor;
 import usecase.filter.FilterInteractor;
 import usecase.search.SearchInteractor;
 
 import javax.swing.*;
 import java.awt.*;
+import java.io.File;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
 
 /** Assembles UC1 and UC2 around one shared recipe gateway and shared result/detail views. */
 public final class AppFrame extends JFrame {
@@ -27,6 +34,9 @@ public final class AppFrame extends JFrame {
     private final PlannerView planner;
     private final FilterPanel filters;
     private final SearchController searchController;
+    private final ExportController exportController;
+    private final Supplier<List<String>> pantryIngredients;
+    private Recipe currentRecipe;
     private Map<Recipe, List<String>> missingIngredients = Collections.emptyMap();
     private Map<String, List<String>> filteredMissingIngredients = Collections.emptyMap();
     private long resultVersion;
@@ -47,6 +57,8 @@ public final class AppFrame extends JFrame {
     AppFrame(SearchController searchController, RecipeCatalog catalog) {
         super("Smart Recipe Finder");
         this.searchController = searchController;
+        this.exportController = catalog == null ? null
+            : new ExportController(new ExportInteractor(catalog, new InMemoryMealPlanRepository()));
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setSize(1000, 700); setMinimumSize(new Dimension(760, 520));
         setLocationRelativeTo(null);
@@ -60,10 +72,11 @@ public final class AppFrame extends JFrame {
                 showSearchResults(recipes, missingByRecipe);
             }
         });
-        filters = new FilterPanel(controller, filterModel, search::getPantryIngredients);
+        this.pantryIngredients = search::getPantryIngredients;
+        filters = new FilterPanel(controller, filterModel, pantryIngredients);
         results = new ResultsView(this::showDetails, this::selectForPlanner,
             id -> loadFilteredRecipe(id, false), id -> loadFilteredRecipe(id, true));
-        details = new DetailsView(this::pendingExport, this::selectForPlanner);
+        details = new DetailsView(this::exportRecipePdf, this::selectForPlanner);
         planner = new PlannerView(this::pendingExport);
         tabs.addTab("Search", search);
         tabs.addTab("Diet & Nutrition", filters);
@@ -107,6 +120,7 @@ public final class AppFrame extends JFrame {
     }
 
     private void showDetails(Recipe recipe) {
+        currentRecipe = recipe;
         details.showRecipeWithMissingIngredients(recipe, missingIngredients.get(recipe));
         tabs.setSelectedComponent(details);
     }
@@ -125,6 +139,7 @@ public final class AppFrame extends JFrame {
                     if (version != resultVersion) return;
                     if (addToPlanner) selectForPlanner(recipe);
                     else {
+                        currentRecipe = recipe;
                         if (missingSnapshot == null) details.showRecipeWithoutPantry(recipe);
                         else details.showRecipeWithMissingIngredients(recipe, missingSnapshot);
                         tabs.setSelectedComponent(details);
@@ -150,7 +165,61 @@ public final class AppFrame extends JFrame {
         tabs.setSelectedComponent(planner);
     }
 
+    private void exportRecipePdf(String kind) {
+        if (currentRecipe == null) {
+            JOptionPane.showMessageDialog(this, "Open a recipe before exporting it.");
+            return;
+        }
+        if (exportController == null) {
+            JOptionPane.showMessageDialog(this, "Recipe export is unavailable because no recipe catalog is configured.");
+            return;
+        }
+
+        String suggestedName = currentRecipe.getTitle().replaceAll("[^A-Za-z0-9._-]", "_");
+        if ("Nutrition PDF".equals(kind)) suggestedName += "-nutrition";
+        else if ("Shopping list PDF".equals(kind)) suggestedName += "-shopping-list";
+        suggestedName += ".pdf";
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Save " + kind);
+        chooser.setSelectedFile(new File(suggestedName));
+        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
+
+        Path destination = chooser.getSelectedFile().toPath();
+        String fileName = destination.getFileName().toString();
+        if (!fileName.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+            destination = destination.resolveSibling(fileName + ".pdf");
+        }
+        final Path outputPath = destination;
+        final String recipeId = currentRecipe.getId();
+        final List<String> pantrySnapshot = List.copyOf(pantryIngredients.get());
+
+        new SwingWorker<Path, Void>() {
+            @Override protected Path doInBackground() {
+                if ("Recipe PDF".equals(kind)) return exportController.recipePdf(recipeId, outputPath);
+                if ("Nutrition PDF".equals(kind)) return exportController.nutritionPdf(recipeId, outputPath);
+                if ("Shopping list PDF".equals(kind)) {
+                    return exportController.shoppingListPdf(recipeId, pantrySnapshot, outputPath);
+                }
+                throw new IllegalArgumentException("Unknown export type: " + kind);
+            }
+
+            @Override protected void done() {
+                try {
+                    JOptionPane.showMessageDialog(AppFrame.this, "PDF saved to " + get());
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    JOptionPane.showMessageDialog(AppFrame.this, "PDF export was interrupted.");
+                } catch (ExecutionException exception) {
+                    Throwable cause = exception.getCause();
+                    String message = cause == null || cause.getMessage() == null
+                        ? "Could not create the PDF. Please try again." : cause.getMessage();
+                    JOptionPane.showMessageDialog(AppFrame.this, message, "Export failed", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
+    }
+
     private void pendingExport(String kind) {
-        JOptionPane.showMessageDialog(this, kind + " is a UC4 implementation slot; no file was created.");
+        JOptionPane.showMessageDialog(this, kind + " is waiting for the saved meal-plan implementation in UC3.");
     }
 }
