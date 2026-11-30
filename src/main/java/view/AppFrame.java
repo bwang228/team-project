@@ -1,17 +1,20 @@
 package view;
 
-import data_access.InMemoryMealPlanRepository;
+import data_access.FileMealPlanRepository;
 import data_access.SpoonacularRecipeCatalog;
 import entity.Recipe;
 import interface_adapter.ExportController;
 import interface_adapter.FilterController;
 import interface_adapter.FilterPresenter;
 import interface_adapter.FilterViewModel;
+import interface_adapter.PlannerController;
 import interface_adapter.SearchController;
+import usecase.MealPlanRepository;
 import usecase.RecipeCatalog;
 import usecase.RecipeDataAccessException;
 import usecase.export.ExportInteractor;
 import usecase.filter.FilterInteractor;
+import usecase.planner.PlannerInteractor;
 import usecase.search.SearchInteractor;
 
 import javax.swing.*;
@@ -57,8 +60,6 @@ public final class AppFrame extends JFrame {
     AppFrame(SearchController searchController, RecipeCatalog catalog) {
         super("Smart Recipe Finder");
         this.searchController = searchController;
-        this.exportController = catalog == null ? null
-            : new ExportController(new ExportInteractor(catalog, new InMemoryMealPlanRepository()));
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setSize(1000, 700); setMinimumSize(new Dimension(760, 520));
         setLocationRelativeTo(null);
@@ -66,7 +67,7 @@ public final class AppFrame extends JFrame {
         FilterViewModel filterModel = new FilterViewModel();
         FilterPresenter presenter = new FilterPresenter(filterModel);
         FilterController controller = catalog == null ? null
-            : new FilterController(new FilterInteractor(catalog, presenter), presenter);
+                : new FilterController(new FilterInteractor(catalog, presenter), presenter);
         SearchView search = new SearchView(searchController, new SearchView.SearchResultsListener() {
             @Override public void showResults(List<Recipe> recipes, Map<Recipe, List<String>> missingByRecipe) {
                 showSearchResults(recipes, missingByRecipe);
@@ -75,9 +76,16 @@ public final class AppFrame extends JFrame {
         this.pantryIngredients = search::getPantryIngredients;
         filters = new FilterPanel(controller, filterModel, pantryIngredients);
         results = new ResultsView(this::showDetails, this::selectForPlanner,
-            id -> loadFilteredRecipe(id, false), id -> loadFilteredRecipe(id, true));
+                id -> loadFilteredRecipe(id, false), id -> loadFilteredRecipe(id, true));
         details = new DetailsView(this::exportRecipePdf, this::selectForPlanner);
-        planner = new PlannerView(this::pendingExport);
+
+        MealPlanRepository plans = new FileMealPlanRepository();
+        this.exportController = catalog == null ? null
+                : new ExportController(new ExportInteractor(catalog, plans));
+        PlannerController plannerController = catalog == null ? null
+                : new PlannerController(new PlannerInteractor(plans, catalog));
+
+        planner = new PlannerView(plannerController, this::pendingExport);
         tabs.addTab("Search", search);
         tabs.addTab("Diet & Nutrition", filters);
         tabs.addTab("Results", results);
@@ -151,7 +159,7 @@ public final class AppFrame extends JFrame {
                     if (version != resultVersion) return;
                     Throwable cause = exception.getCause();
                     String message = cause instanceof IllegalArgumentException || cause instanceof RecipeDataAccessException
-                        ? cause.getMessage() : "Could not load this recipe. Please try again.";
+                            ? cause.getMessage() : "Could not load this recipe. Please try again.";
                     JOptionPane.showMessageDialog(AppFrame.this, message);
                 } finally {
                     results.setRecipeLoading(false);
@@ -212,7 +220,7 @@ public final class AppFrame extends JFrame {
                 } catch (ExecutionException exception) {
                     Throwable cause = exception.getCause();
                     String message = cause == null || cause.getMessage() == null
-                        ? "Could not create the PDF. Please try again." : cause.getMessage();
+                            ? "Could not create the PDF. Please try again." : cause.getMessage();
                     JOptionPane.showMessageDialog(AppFrame.this, message, "Export failed", JOptionPane.ERROR_MESSAGE);
                 }
             }
