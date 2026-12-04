@@ -41,6 +41,7 @@ class PlannerInteractorTest {
         assertEquals(MONDAY, meal.getDate());
         assertEquals(MealType.LUNCH, meal.getMealType());
         assertEquals("test:1", meal.getRecipeId());
+        assertEquals("Test recipe", meal.getRecipeTitle());
         assertEquals(2, meal.getServings());
     }
 

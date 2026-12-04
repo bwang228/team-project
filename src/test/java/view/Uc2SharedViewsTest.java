@@ -71,7 +71,8 @@ class Uc2SharedViewsTest {
     @Test void plannerAcceptsRealRecipeAndDoesNotDuplicateIt() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             PlannerView view = new PlannerView(kind -> {});
-            JComboBox<?> recipes = find(view, JComboBox.class, combo -> combo.getItemAt(0) instanceof Recipe);
+            JComboBox<?> recipes = find(view, JComboBox.class,
+                combo -> combo.getItemCount() == 0 || combo.getItemAt(0) instanceof Recipe);
             int original = recipes.getItemCount();
             view.selectRecipe(recipe()); view.selectRecipe(recipe());
             assertEquals(original + 1, recipes.getItemCount());
