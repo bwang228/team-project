@@ -103,6 +103,7 @@ public final class FileMealPlanRepository implements MealPlanRepository {
             entry.addProperty("date", meal.getDate().toString());
             entry.addProperty("mealType", meal.getMealType().name());
             entry.addProperty("recipeId", meal.getRecipeId());
+            entry.addProperty("recipeTitle", meal.getRecipeTitle());
             entry.addProperty("servings", meal.getServings());
             meals.add(entry);
         }
@@ -118,6 +119,8 @@ public final class FileMealPlanRepository implements MealPlanRepository {
                     LocalDate.parse(entry.get("date").getAsString()),
                     MealType.valueOf(entry.get("mealType").getAsString()),
                     entry.get("recipeId").getAsString(),
+                    entry.has("recipeTitle") && !entry.get("recipeTitle").isJsonNull()
+                            ? entry.get("recipeTitle").getAsString() : "",
                     entry.get("servings").getAsInt()));
         }
         return new MealPlan(object.get("id").getAsString(),

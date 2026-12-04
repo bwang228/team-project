@@ -55,7 +55,16 @@ public final class PlannerView extends JPanel {
         header.add(navigation, BorderLayout.EAST);
         add(header, BorderLayout.NORTH);
         table.setRowHeight(58);
+        table.setCellSelectionEnabled(true);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.getColumnModel().getSelectionModel().setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.getSelectionModel().addListSelectionListener(event -> {
+            if (!event.getValueIsAdjusting()) syncMealTypeToSelection();
+        });
+        table.getColumnModel().getSelectionModel().addListSelectionListener(event -> {
+            if (!event.getValueIsAdjusting()) syncMealTypeToSelection();
+        });
+        remove.setToolTipText("Select a breakfast, lunch or dinner cell to remove that meal.");
         add(new JScrollPane(table), BorderLayout.CENTER);
         JPanel bottom = new JPanel(new BorderLayout());
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
@@ -117,8 +126,12 @@ public final class PlannerView extends JPanel {
 
     private void changeMeal(boolean deleting) {
         if (busy || !loaded) return;
-        int row = table.getSelectedRow();
-        MealType type = (MealType) mealType.getSelectedItem();
+        int selectedRow = table.getSelectedRow();
+        int row = selectedRow < 0 ? -1 : table.convertRowIndexToModel(selectedRow);
+        int column = selectedMealColumn();
+        // Removal targets the clicked cell; the dropdown remains available for assignment.
+        MealType type = deleting && column > 0 ? MealType.values()[column - 1]
+                : (MealType) mealType.getSelectedItem();
         Recipe recipe = (Recipe) recipes.getSelectedItem();
         if (row < 0 || type == null || (!deleting && recipe == null)) {
             JOptionPane.showMessageDialog(this, "Select a day, meal type and recipe (for assignment).");
@@ -133,12 +146,24 @@ public final class PlannerView extends JPanel {
         });
     }
 
+    private int selectedMealColumn() {
+        int column = table.getSelectedColumn();
+        return column < 0 ? -1 : table.convertColumnIndexToModel(column);
+    }
+
+    private void syncMealTypeToSelection() {
+        if (busy || table.getSelectedRow() < 0) return;
+        int column = selectedMealColumn();
+        if (column > 0) mealType.setSelectedItem(MealType.values()[column - 1]);
+    }
+
     private void displayPlan(MealPlan plan) {
         resetRows();
         for (PlannedMeal meal : plan.getMeals()) {
             int row = (int) java.time.temporal.ChronoUnit.DAYS.between(monday, meal.getDate());
             if (row >= 0 && row < 7) {
-                String title = titles.getOrDefault(meal.getRecipeId(), meal.getRecipeId());
+                String title = meal.getRecipeTitle().isBlank()
+                        ? titles.getOrDefault(meal.getRecipeId(), meal.getRecipeId()) : meal.getRecipeTitle();
                 model.setValueAt(title + " (" + meal.getServings() + " servings)",
                         row, meal.getMealType().ordinal() + 1);
             }

@@ -19,6 +19,8 @@ public final class FilterViewModel {
         private final String protein;
         private final String carbs;
         private final String fat;
+        private final Double caloriesValue;
+        private final Double proteinValue;
 
         public Row(String recipeId, String title, String dietaryTags,
                    String calories, String protein, String carbs, String fat) {
@@ -27,6 +29,13 @@ public final class FilterViewModel {
 
         public Row(String recipeId, String title, String dietaryTags,
                    String calories, String protein, String carbs, String fat, List<String> missingIngredients) {
+            this(recipeId, title, dietaryTags, calories, protein, carbs, fat, missingIngredients,
+                numericValue(calories), numericValue(protein));
+        }
+
+        public Row(String recipeId, String title, String dietaryTags,
+                   String calories, String protein, String carbs, String fat, List<String> missingIngredients,
+                   Double caloriesValue, Double proteinValue) {
             this.missingIngredients = missingIngredients == null ? null : List.copyOf(missingIngredients);
             this.recipeId = Objects.requireNonNull(recipeId);
             this.title = Objects.requireNonNull(title);
@@ -35,6 +44,8 @@ public final class FilterViewModel {
             this.protein = Objects.requireNonNull(protein);
             this.carbs = Objects.requireNonNull(carbs);
             this.fat = Objects.requireNonNull(fat);
+            this.caloriesValue = validNumber(caloriesValue);
+            this.proteinValue = validNumber(proteinValue);
         }
         public List<String> getMissingIngredients() { return missingIngredients; }
         public String getRecipeId() { return recipeId; }
@@ -44,6 +55,17 @@ public final class FilterViewModel {
         public String getProtein() { return protein; }
         public String getCarbs() { return carbs; }
         public String getFat() { return fat; }
+        public Double getCaloriesValue() { return caloriesValue; }
+        public Double getProteinValue() { return proteinValue; }
+
+        private static Double numericValue(String value) {
+            try { return validNumber(Double.valueOf(value)); }
+            catch (NumberFormatException | NullPointerException exception) { return null; }
+        }
+
+        private static Double validNumber(Double value) {
+            return value != null && Double.isFinite(value) && value >= 0 ? value : null;
+        }
     }
 
     public static final class State {

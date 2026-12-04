@@ -29,7 +29,8 @@ public final class FilterPresenter implements FilterOutputBoundary {
             rows.add(new FilterViewModel.Row(recipe.getRecipeId(), recipe.getTitle(),
                 diets.isEmpty() ? "—" : diets,
                 number(recipe.getCaloriesPerServing()), number(recipe.getProteinGramsPerServing()),
-                number(recipe.getCarbsGramsPerServing()), number(recipe.getFatGramsPerServing()), recipe.getMissingIngredients()));
+                number(recipe.getCarbsGramsPerServing()), number(recipe.getFatGramsPerServing()),
+                recipe.getMissingIngredients(), recipe.getCaloriesPerServing(), recipe.getProteinGramsPerServing()));
         }
         String message = rows.isEmpty() ? "No recipes match these conditions. Try relaxing a filter."
             : rows.size() + " matching recipe" + (rows.size() == 1 ? "" : "s") + " returned. Nutrition is per serving.";

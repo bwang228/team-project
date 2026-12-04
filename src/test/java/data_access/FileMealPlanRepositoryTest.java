@@ -26,10 +26,10 @@ class FileMealPlanRepositoryTest {
     }
 
     @Test
-    void savedPlanSurvivesNewRepositoryInstance() {
+    void savedPlanSurvivesNewRepositoryInstance() throws IOException {
         Path file = directory.resolve("nested/plans.json");
         new FileMealPlanRepository(file).save(new MealPlan(MONDAY.toString(), MONDAY,
-                List.of(new PlannedMeal(MONDAY.plusDays(2), MealType.DINNER, "test:1", 3))));
+                List.of(new PlannedMeal(MONDAY.plusDays(2), MealType.DINNER, "test:1", "番茄 pasta & rice", 3))));
         MealPlan loaded = new FileMealPlanRepository(file).findById(MONDAY.toString()).orElseThrow();
         assertEquals(MONDAY.toString(), loaded.getId());
         assertEquals(MONDAY, loaded.getWeekStart());
@@ -38,7 +38,28 @@ class FileMealPlanRepositoryTest {
         assertEquals(MONDAY.plusDays(2), meal.getDate());
         assertEquals(MealType.DINNER, meal.getMealType());
         assertEquals("test:1", meal.getRecipeId());
+        assertEquals("番茄 pasta & rice", meal.getRecipeTitle());
         assertEquals(3, meal.getServings());
+        assertTrue(Files.readString(file).contains("recipeTitle"));
+    }
+
+    @Test
+    void legacyEntriesWithAbsentNullOrBlankTitlesRemainReadable() throws IOException {
+        Path file = directory.resolve("legacy.json");
+        String original = "[{\"id\":\"2026-11-30\",\"weekStart\":\"2026-11-30\",\"meals\":["
+                + "{\"date\":\"2026-11-30\",\"mealType\":\"BREAKFAST\",\"recipeId\":\"test:1\",\"servings\":1},"
+                + "{\"date\":\"2026-11-30\",\"mealType\":\"LUNCH\",\"recipeId\":\"test:2\",\"recipeTitle\":null,\"servings\":2},"
+                + "{\"date\":\"2026-11-30\",\"mealType\":\"DINNER\",\"recipeId\":\"test:3\",\"recipeTitle\":\"  \",\"servings\":3}]}]";
+        Files.writeString(file, original);
+        MealPlan plan = new FileMealPlanRepository(file).findById(MONDAY.toString()).orElseThrow();
+        assertEquals(3, plan.getMeals().size());
+        for (int index = 0; index < 3; index++) {
+            PlannedMeal meal = plan.getMeals().get(index);
+            assertEquals("test:" + (index + 1), meal.getRecipeId());
+            assertEquals(index + 1, meal.getServings());
+            assertEquals("", meal.getRecipeTitle());
+        }
+        assertEquals(original, Files.readString(file));
     }
 
     @Test
