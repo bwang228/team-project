@@ -6,17 +6,14 @@ import entity.MealType;
 import entity.NutritionInfo;
 import entity.PlannedMeal;
 import entity.Recipe;
-import usecase.MealPlanRepository;
-import usecase.RecipeCatalog;
-
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -28,6 +25,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import usecase.MealPlanRepository;
+import usecase.RecipeCatalog;
 
 /** Creates UC4 exports using the shared recipe and meal-plan gateways. */
 public final class ExportInteractor implements ExportInputBoundary {
