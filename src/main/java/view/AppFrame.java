@@ -58,7 +58,7 @@ public final class AppFrame extends JFrame {
     }
 
     AppFrame(SearchController searchController, RecipeCatalog catalog) {
-        super("Smart Recipe Finder");
+        super("Dishcovery");
         this.searchController = searchController;
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setSize(1000, 700); setMinimumSize(new Dimension(760, 520));
