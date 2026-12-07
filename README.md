@@ -25,8 +25,7 @@ Smart Recipe Finder is a personalized recipe recommendation application designed
 As a user, I want to enter the ingredients I have at home so that I can discover recipes I can make without purchasing many additional ingredients. 
 
 ### User Story 2
-As a user, I want to specify my dietary restrictions and allergies, so that it can provide a specific recipe that fit my preference.
-As a user, I want to specify nutritional targets, such as protein and carbohydrates amounts, so that I can find recipes that align with my fitness or dietary goals.
+As a user, I want to find recipes that match my dietary restrictions and nutritional goals so that I can choose meals that fit my preference.
 
 ### User Story 3
 
